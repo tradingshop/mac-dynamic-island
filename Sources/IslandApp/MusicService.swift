@@ -15,9 +15,14 @@ enum MusicService {
     ]
 
     static func fetch(action: String = "") -> (MusicSnapshot?, String?) {
-        guard let browser = browsers.first(where: { !NSRunningApplication.runningApplications(withBundleIdentifier: $0).isEmpty }) else {
-            return (nil, nil)
+        for browser in browsers where !NSRunningApplication.runningApplications(withBundleIdentifier: browser).isEmpty {
+            let result = fetch(browser: browser, action: action)
+            if result.0 != nil || result.1 != nil { return result }
         }
+        return (nil, nil)
+    }
+
+    private static func fetch(browser: String, action: String) -> (MusicSnapshot?, String?) {
         let js = """
         (()=>{const action='\(action)';const labels={play:/^(пауза|воспроизвести|play|pause)$/i,next:/^(следующий трек|следующий|next track|next)$/i,prev:/^(предыдущий трек|предыдущий|previous track|previous)$/i,like:/^(нравится|добавить в любимые|лайк|like|add to liked tracks)$/i,dislike:/^(не нравится|дизлайк|dislike)$/i};const buttons=[...document.querySelectorAll('button,[role=button]')];const find=k=>buttons.find(b=>{const l=(b.getAttribute('aria-label')||b.getAttribute('title')||'').trim();return labels[k].test(l)&&b.getBoundingClientRect().width>0});if(action){const b=find(action);if(b)b.click()}const m=navigator.mediaSession?.metadata;const a=[...document.querySelectorAll('audio')].find(x=>!x.paused);return JSON.stringify({title:m?.title||'',artist:m?.artist||'',playing:!!a||navigator.mediaSession?.playbackState==='playing',controls:Object.keys(labels).filter(k=>!!find(k))})})()
         """
