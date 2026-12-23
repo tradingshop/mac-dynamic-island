@@ -259,7 +259,10 @@ struct IslandView: View {
                             .padding(.horizontal, 10).padding(.vertical, 4)
                     }
                     if model.mediaNeedsAccessibility {
-                        popoverRow("Разрешить доступ к приложению", icon: "lock.shield") {
+                        Text(NativeMusicService.accessSettingsHint + " После пересборки может понадобиться добавить текущую сборку заново.")
+                            .font(.system(size: 10)).foregroundStyle(muted)
+                            .padding(.horizontal, 10).padding(.vertical, 4)
+                        popoverRow("Открыть настройки доступа", icon: "lock.shield") {
                             model.requestMediaAccessibility()
                             closePopover()
                         }
@@ -297,11 +300,13 @@ struct IslandView: View {
                     Image(systemName: "play.rectangle.fill").foregroundStyle(pink)
                     Text("Медиа").font(.system(size: 11, weight: .semibold))
                 }
-                Text(model.musicError ?? (model.musicEnabled ? "Нет активного источника" : "Подключи доступные источники"))
+                Text(model.nativeMediaStatus ?? model.musicError ?? (model.musicEnabled ? "Нет активного источника" : "Подключи доступные источники"))
                     .font(.system(size: 10)).foregroundStyle(muted).lineLimit(2)
                 if model.mediaNeedsAccessibility {
-                    Button("Разрешить доступ к приложению", action: model.requestMediaAccessibility)
+                    Button("Открыть настройки доступа", action: model.requestMediaAccessibility)
                         .buttonStyle(.borderless).font(.system(size: 10, weight: .semibold)).tint(pink)
+                    Text(NativeMusicService.accessSettingsHint + " После пересборки при необходимости удали старую запись и добавь текущую сборку.")
+                        .font(.system(size: 10)).foregroundStyle(muted).lineLimit(4)
                 }
                 if !model.musicEnabled {
                     Button("Подключить") { model.fetchMusic() }

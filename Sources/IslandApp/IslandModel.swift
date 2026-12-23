@@ -17,6 +17,8 @@ final class IslandModel: ObservableObject {
     @Published var mediaSources: [MusicSnapshot] = []
     @Published var selectedMediaID: String?
     @Published var mediaNeedsAccessibility = false
+    @Published var nativeMediaStatus: String?
+    private var waitingForAccessibility = false
     @Published var musicError: String?
     @Published var musicEnabled = false
 
@@ -75,7 +77,9 @@ final class IslandModel: ObservableObject {
                 DispatchQueue.main.async { self.codex = result; self.codexBusy = false }
             }
         }
-        if musicEnabled && tick % 8 == 1 { fetchMusic() }
+        let accessGranted = waitingForAccessibility && NativeMusicService.trusted
+        if accessGranted { waitingForAccessibility = false }
+        if musicEnabled && (tick % 8 == 1 || accessGranted) { fetchMusic() }
     }
 
     func requestCalendar() {
@@ -123,6 +127,7 @@ final class IslandModel: ObservableObject {
                 self.mediaSources = discovery.sources
                 self.musicError = discovery.error
                 self.mediaNeedsAccessibility = discovery.needsAccessibility
+                self.nativeMediaStatus = discovery.nativeStatus
                 if let pending = self.pendingMediaAction {
                     self.pendingMediaAction = nil
                     self.runMedia(action: pending.0, target: pending.1)
@@ -136,7 +141,8 @@ final class IslandModel: ObservableObject {
     }
 
     func requestMediaAccessibility() {
-        NativeMusicService.requestAccess()
+        waitingForAccessibility = true
+        NativeMusicService.openAccessSettings()
     }
 
     func disconnectMusic() {
@@ -144,6 +150,8 @@ final class IslandModel: ObservableObject {
         mediaSources = []
         selectedMediaID = nil
         mediaNeedsAccessibility = false
+        nativeMediaStatus = nil
+        waitingForAccessibility = false
         musicError = nil
         pendingMediaAction = nil
         UserDefaults.standard.set(false, forKey: "musicEnabled")

@@ -30,7 +30,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var monitor: Timer?
     var activeScreen: NSScreen?
     var outsideSince: Date?
-    var compactFrame: NSRect = .zero
+    var activationFrame: NSRect = .zero
+    var lastTopAnchor: CGFloat = 0
+    var eventMonitors: [Any] = []
 
     // The safe top inset can also exist for reasons other than a camera housing.
     // The gap between the two auxiliary areas identifies the actual housing.
@@ -59,7 +61,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         activeScreen = NSScreen.screens.first(where: { notch(on: $0).width > 0 }) ?? NSScreen.screens.first
         updateGeometry()
         panel.orderOut(nil)
-        monitor = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in self?.checkHover() }
+        let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in self?.checkHover() }
+        RunLoop.main.add(timer, forMode: .common)
+        monitor = timer
+        let movement: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged]
+        if let global = NSEvent.addGlobalMonitorForEvents(matching: movement, handler: { [weak self] _ in
+            self?.checkHover()
+        }) { eventMonitors.append(global) }
+        if let local = NSEvent.addLocalMonitorForEvents(matching: movement, handler: { [weak self] event in
+            self?.checkHover()
+            return event
+        }) { eventMonitors.append(local) }
         NotificationCenter.default.addObserver(self, selector: #selector(screenChanged),
             name: NSApplication.didChangeScreenParametersNotification, object: nil)
     }
@@ -79,11 +91,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         min(screen.visibleFrame.maxY, screen.frame.maxY - screen.safeAreaInsets.top)
     }
 
-    func compactRect(on screen: NSScreen) -> NSRect {
+    // This region is used for hit testing only. It also covers the menu bar
+    // above the panel, without placing any window over system controls.
+    func activationRect(on screen: NSScreen) -> NSRect {
         let n = notch(on: screen)
-        let width: CGFloat = min(250, screen.frame.width - 20)
-        let height: CGFloat = 16
-        return NSRect(x: n.center - width / 2, y: topAnchor(on: screen) - height, width: width, height: height)
+        let width = min(max(340, n.width + 160), screen.frame.width - 20)
+        let bottom = topAnchor(on: screen) - 72
+        return NSRect(x: n.center - width / 2, y: bottom,
+                      width: width, height: screen.frame.maxY - bottom)
     }
 
     func expandedRect(on screen: NSScreen) -> NSRect {
@@ -102,8 +117,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         presentation.notchHeight = n.height
         presentation.expandedWidth = expanded.width
         presentation.expandedHeight = expanded.height
-        compactFrame = compactRect(on: screen)
-        panel.setFrame(presentation.expanded ? expanded : compactFrame, display: true)
+        activationFrame = activationRect(on: screen)
+        lastTopAnchor = topAnchor(on: screen)
+        panel.setFrame(expanded, display: true)
         panel.invalidateShadow()
     }
 
@@ -155,7 +171,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func checkHover() {
-        if let screen = activeScreen, abs(compactFrame.maxY - topAnchor(on: screen)) > 0.5 {
+        if let screen = activeScreen, abs(lastTopAnchor - topAnchor(on: screen)) > 0.5 {
             updateGeometry()
         }
         if presentation.interactionOpen {
@@ -166,7 +182,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Every display has its own top-center activation area. A move between
         // displays uses that display's geometry and does not animate across screens.
         if let other = NSScreen.screens.first(where: {
-            $0.frame != activeScreen?.frame && compactRect(on: $0).insetBy(dx: -2, dy: -2).contains(pointer)
+            $0.frame != activeScreen?.frame && activationRect(on: $0).insetBy(dx: -2, dy: -2).contains(pointer)
         }) {
             activeScreen = other
             closing = false
@@ -179,7 +195,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let retained = presentation.expanded && activeScreen.map {
             retentionRect(on: $0).contains(pointer)
         } == true
-        let inside = retained || compactFrame.insetBy(dx: -2, dy: -2).contains(pointer)
+        let inside = retained || activationFrame.insetBy(dx: -2, dy: -2).contains(pointer)
         if inside {
             outsideSince = nil
             if !presentation.expanded || closing { setExpanded(true) }

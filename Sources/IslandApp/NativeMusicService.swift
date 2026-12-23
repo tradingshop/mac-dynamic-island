@@ -13,9 +13,24 @@ enum NativeMusicService {
 
     static var trusted: Bool { AXIsProcessTrusted() }
 
-    static func requestAccess() {
-        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-        _ = AXIsProcessTrustedWithOptions(options)
+    static var accessSettingsHint: String {
+        if ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27 {
+            return "В настройках открой «Конфиденциальность и безопасность» → «Универсальный доступ» (Accessibility) и включи Mac Dynamic Island."
+        }
+        return "Открой «Конфиденциальность и безопасность» → «Универсальный доступ» и включи Mac Dynamic Island."
+    }
+
+    static func openAccessSettings() {
+        if ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27 {
+            // Open Settings without requesting any broader protection override.
+            NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/System Settings.app"))
+        } else {
+            let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+            _ = AXIsProcessTrustedWithOptions(options)
+            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+                NSWorkspace.shared.open(url)
+            }
+        }
     }
 
     private static func value(_ element: AXUIElement, _ key: String) -> CFTypeRef? {

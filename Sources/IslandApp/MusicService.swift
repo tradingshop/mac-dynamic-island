@@ -14,6 +14,7 @@ struct MediaDiscovery {
     var sources: [MusicSnapshot] = []
     var error: String?
     var needsAccessibility = false
+    var nativeStatus: String?
 }
 
 enum MusicService {
@@ -185,8 +186,15 @@ enum MusicService {
                 if target == NativeMusicService.sourceID, allowedActions.contains(action) {
                     NativeMusicService.perform(action)
                 }
-                if let native = NativeMusicService.snapshot() { result.sources.append(native) }
-            } else { result.needsAccessibility = true }
+                if let native = NativeMusicService.snapshot() {
+                    result.sources.append(native)
+                } else {
+                    result.nativeStatus = "Доступ разрешён, но плеер Яндекс Музыки не найден. Открой окно приложения с треком."
+                }
+            } else {
+                result.needsAccessibility = true
+                result.nativeStatus = "У приложения нет доступа к элементам Яндекс Музыки."
+            }
         }
         for (browser, name) in browsers where !NSRunningApplication.runningApplications(withBundleIdentifier: browser).isEmpty {
             let discovery = scanBrowser(browser, name: name, action: action, target: target)
