@@ -292,6 +292,11 @@ struct IslandView: View {
                 if !music.artist.isEmpty {
                     Text(music.artist).font(.system(size: 10)).foregroundStyle(muted).lineLimit(1)
                 }
+                if music.metadataOnly {
+                    Text("Только название вкладки. Для управления включи «Вид» → «Разработчикам» → «Разрешить JavaScript из событий Apple».")
+                        .font(.system(size: 10)).foregroundStyle(muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 HStack(spacing: 12) {
                     ForEach([("prev", "backward.end.fill"), ("play", music.playing ? "pause.fill" : "play.fill"),
                              ("next", "forward.end.fill"), ("like", "heart"), ("dislike", "hand.thumbsdown")]
@@ -305,8 +310,8 @@ struct IslandView: View {
                     Image(systemName: "play.rectangle.fill").foregroundStyle(pink)
                     Text("Медиа").font(.system(size: 11, weight: .semibold))
                 }
-                Text(model.nativeMediaStatus ?? model.musicError ?? (model.musicEnabled ? "Нет активного источника" : "Подключи доступные источники"))
-                    .font(.system(size: 10)).foregroundStyle(muted).lineLimit(2)
+                Text(model.musicError ?? model.nativeMediaStatus ?? (model.musicEnabled ? "Нет активного источника" : "Подключи доступные источники"))
+                    .font(.system(size: 10)).foregroundStyle(muted).lineLimit(5)
                 if model.mediaNeedsAccessibility {
                     HStack(spacing: 10) {
                         Button("Запросить доступ", action: model.requestMediaAccessibility)

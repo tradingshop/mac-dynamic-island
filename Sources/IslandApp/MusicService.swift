@@ -8,6 +8,7 @@ struct MusicSnapshot: Identifiable, Equatable {
     var artist: String
     var playing: Bool
     var controls: [String]
+    var metadataOnly = false
 }
 
 struct MediaDiscovery {
@@ -18,6 +19,8 @@ struct MediaDiscovery {
 }
 
 enum MusicService {
+    static let browserJavaScriptHint = "В браузере открой «Вид» → «Разработчикам» → «Разрешить JavaScript из событий Apple»."
+
     private struct BrowserPayload: Decodable {
         let kind: String
         let title: String
@@ -51,7 +54,10 @@ enum MusicService {
             .sort((a,b) => Number(a.paused || a.ended) - Number(b.paused || b.ended))[0];
           const player = yt ? document.querySelector('#movie_player') : null;
           const meta = navigator.mediaSession?.metadata;
-          const videoData = player && typeof player.getVideoData === 'function' ? player.getVideoData() : null;
+          const videoData = (() => {
+            try { return player && typeof player.getVideoData === 'function' ? player.getVideoData() : null; }
+            catch (_) { return null; }
+          })();
           if (!media && !videoData?.title && !(ya && meta?.title)) return '';
           const visible = el => !!el && el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0;
           const label = el => (el.getAttribute('aria-label') || el.getAttribute('title') || '').trim();
@@ -68,7 +74,7 @@ enum MusicService {
             if (!root) return null;
             const matches = [...root.querySelectorAll('button,[role=button]')]
               .filter(el => visible(el) && patterns[key].test(label(el)));
-            // A page-wide search must not select a different track's rating button.
+            /* A page-wide search must not select a different track's rating button. */
             return ya && root === document && (key === 'like' || key === 'dislike')
               ? (matches.length === 1 ? matches[0] : null) : matches[0];
           };
@@ -86,7 +92,10 @@ enum MusicService {
             } else { find(action)?.click(); }
           }
           const og = name => document.querySelector('meta[property="' + name + '"]')?.content || '';
-          const title = ya ? meta?.title : yt ? videoData?.title || meta?.title
+          const ytTitle = () => videoData?.title || og('og:title') || meta?.title
+            || document.querySelector('ytd-watch-metadata h1, #title h1')?.textContent?.trim()
+            || document.title.replace(/ - YouTube$/, '');
+          const title = ya ? meta?.title : yt ? ytTitle()
             : og('og:title') || meta?.title || document.title;
           const artist = ya ? meta?.artist : yt ? videoData?.author || meta?.artist : meta?.artist;
           if (!title) return '';
@@ -107,13 +116,16 @@ enum MusicService {
         let actionJS = appleString(javascript(action: action))
         let route = appleString(target ?? "")
         // URL checks are repeated in JavaScript using exact host names before any DOM access.
+        // Restrict both script execution and the metadata-only fallback to video pages.
+        let youtubeVideos = ["https://youtube.com", "https://www.youtube.com", "https://m.youtube.com"]
+            .flatMap { host in ["/watch?", "/shorts/", "/live/"].map { host + $0 } }
         let domains = [
             "https://music.yandex.ru/", "https://music.yandex.com/", "https://music.yandex.by/",
-            "https://music.yandex.kz/", "https://music.yandex.uz/", "https://youtube.com/",
-            "https://www.youtube.com/", "https://m.youtube.com/", "https://music.youtube.com/",
+            "https://music.yandex.kz/", "https://music.yandex.uz/",
             "https://vkvideo.ru/", "https://www.vkvideo.ru/", "https://video.vk.com/", "https://vk.com/video"
-        ]
+        ] + youtubeVideos
         let condition = domains.map { "u starts with \"\($0)\"" }.joined(separator: " or ")
+        let youtubeCondition = youtubeVideos.map { "u starts with \"\($0)\"" }.joined(separator: " or ")
         let script = """
         set outputText to ""
         tell application id "\(browser)"
@@ -126,12 +138,24 @@ enum MusicService {
                     set routeID to "\(browser)|" & (id of w as text) & "|" & (id of t as text)
                     set jsCode to "\(scanJS)"
                     if routeID is "\(route)" then set jsCode to "\(actionJS)"
+                    set resultJSON to ""
                     try
                       set resultJSON to execute t javascript jsCode
-                      if resultJSON is not "" then set outputText to outputText & routeID & "~~~" & resultJSON & linefeed
-                    on error
-                      set outputText to outputText & "__blocked__" & linefeed
+                    on error errMsg number errNum
+                      if errNum is 12 and errMsg contains "JavaScript" then
+                        set outputText to outputText & "__blocked__" & linefeed
+                      else
+                        set outputText to outputText & "__script_error__" & linefeed
+                      end if
                     end try
+                    if resultJSON is not missing value and resultJSON is not "" then
+                      set outputText to outputText & routeID & "~~~" & resultJSON & linefeed
+                    else if \(youtubeCondition) then
+                      try
+                        set tabTitle to my flattenTitle(title of t as text)
+                        if tabTitle is not "" then set outputText to outputText & routeID & "~~~__youtube_tab__" & tabTitle & linefeed
+                      end try
+                    end if
                   end if
                 end try
               end repeat
@@ -139,6 +163,17 @@ enum MusicService {
           end timeout
         end tell
         return outputText
+
+        on flattenTitle(valueText)
+          set oldDelimiters to AppleScript's text item delimiters
+          set AppleScript's text item delimiters to {return, linefeed}
+          set parts to text items of valueText
+          set AppleScript's text item delimiters to " "
+          set flattened to parts as text
+          set AppleScript's text item delimiters to oldDelimiters
+          if (length of flattened) > 512 then set flattened to text 1 thru 512 of flattened
+          return flattened
+        end flattenTitle
         """
         let process = Process()
         let pipe = Pipe()
@@ -151,19 +186,34 @@ enum MusicService {
             let data = pipe.fileHandleForReading.readDataToEndOfFile()
             process.waitUntilExit()
             guard process.terminationStatus == 0 else {
-                return MediaDiscovery(error: "Нет доступа к управлению браузером \(name)")
+                return MediaDiscovery(error: "Проверь доступ к \(name) в «Конфиденциальность и безопасность» → «Автоматизация».")
             }
             let output = String(decoding: data, as: UTF8.self)
             var result = MediaDiscovery()
             for line in output.split(separator: "\n") {
                 if line == "__blocked__" {
-                    result.error = "Разрешите JavaScript из Apple Events в \(name)"
+                    result.error = "JavaScript из событий Apple отключён в \(name). \(browserJavaScriptHint)"
                     continue
                 }
-                guard let separator = line.range(of: "~~~"),
-                      let payload = try? JSONDecoder().decode(BrowserPayload.self,
-                          from: Data(line[separator.upperBound...].utf8)) else { continue }
+                if line == "__script_error__" {
+                    if result.error == nil { result.error = "Не удалось прочитать проигрыватель в \(name). Проверь разрешение JavaScript из событий Apple." }
+                    continue
+                }
+                guard let separator = line.range(of: "~~~") else { continue }
                 let id = String(line[..<separator.lowerBound])
+                let body = line[separator.upperBound...]
+                if body.hasPrefix("__youtube_tab__") {
+                    var title = String(body.dropFirst("__youtube_tab__".count))
+                    if title.hasSuffix(" - YouTube") { title.removeLast(" - YouTube".count) }
+                    if !title.isEmpty {
+                        result.sources.append(MusicSnapshot(id: id, source: "YouTube · \(name)", title: title,
+                            artist: "", playing: false, controls: [], metadataOnly: true))
+                    }
+                    continue
+                }
+                guard
+                      let payload = try? JSONDecoder().decode(BrowserPayload.self,
+                          from: Data(body.utf8)) else { continue }
                 let source: String
                 switch payload.kind {
                 case "yandex": source = "Яндекс Музыка · \(name)"
