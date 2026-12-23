@@ -145,6 +145,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    // Keep an open panel visible while the pointer crosses the menu bar or
+    // camera housing directly above it. This is a hit-test region only.
+    func retentionRect(on screen: NSScreen) -> NSRect {
+        let frame = panel.frame
+        let bottom = max(screen.frame.minY, frame.minY - 2)
+        return NSRect(x: frame.minX - 2, y: bottom,
+                      width: frame.width + 4, height: screen.frame.maxY - bottom)
+    }
+
     func checkHover() {
         if let screen = activeScreen, abs(compactFrame.maxY - topAnchor(on: screen)) > 0.5 {
             updateGeometry()
@@ -167,8 +176,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             outsideSince = nil
             updateGeometry()
         }
-        let inside = (presentation.expanded && panel.frame.insetBy(dx: -2, dy: -2).contains(pointer))
-            || compactFrame.insetBy(dx: -2, dy: -2).contains(pointer)
+        let retained = presentation.expanded && activeScreen.map {
+            retentionRect(on: $0).contains(pointer)
+        } == true
+        let inside = retained || compactFrame.insetBy(dx: -2, dy: -2).contains(pointer)
         if inside {
             outsideSince = nil
             if !presentation.expanded || closing { setExpanded(true) }
