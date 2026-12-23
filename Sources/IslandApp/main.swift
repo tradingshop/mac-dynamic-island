@@ -99,7 +99,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func activationRect(on screen: NSScreen) -> NSRect {
         let n = notch(on: screen)
         let width = n.width > 0 ? n.width : min(185, screen.frame.width - 20)
-        let bottom = topAnchor(on: screen) - 32
+        let bottom = topAnchor(on: screen) - (n.width > 0 ? 4 : 32)
         let top = n.width > 0 ? screen.frame.maxY : topAnchor(on: screen)
         return NSRect(x: n.center - width / 2, y: bottom,
                       width: width, height: top - bottom)
