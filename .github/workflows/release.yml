@@ -1,0 +1,65 @@
+name: Publish macOS release
+
+"on":
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: write
+
+# Serialize publishing, including reruns, so the latest release cannot race.
+concurrency:
+  group: mac-dynamic-island-release-main
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  release:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - name: Check out the pushed commit
+        uses: actions/checkout@v6
+
+      - name: Verify the macOS build environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcrun --sdk macosx --show-sdk-version
+          test "$(uname -m)" = arm64
+          command -v gh
+          command -v jq
+
+      - name: Build and verify the application
+        shell: bash
+        env:
+          CODE_SIGN_IDENTITY: "-"
+        run: |
+          set -euo pipefail
+          ./scripts/build-app.sh
+          codesign --verify --deep --strict "build/Mac Dynamic Island.app"
+
+      - name: Archive and verify the application
+        id: archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          archive="Mac-Dynamic-Island-macOS-arm64-${GITHUB_SHA:0:7}.zip"
+          /usr/bin/ditto -c -k --sequesterRsrc --keepParent "build/Mac Dynamic Island.app" "dist/$archive"
+          /usr/bin/unzip -tq "dist/$archive"
+          verification_dir="$(mktemp -d)"
+          trap '/bin/rm -rf -- "$verification_dir"' EXIT
+          /usr/bin/ditto -x -k "dist/$archive" "$verification_dir"
+          codesign --verify --deep --strict "$verification_dir/Mac Dynamic Island.app"
+          (cd dist && shasum -a 256 "$archive" > "$archive.sha256")
+          echo "archive=dist/$archive" >> "$GITHUB_OUTPUT"
+
+      - name: Publish the versioned release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ARCHIVE: ${{ steps.archive.outputs.archive }}
+        run: ./scripts/publish-release.sh "$ARCHIVE" "$ARCHIVE.sha256"

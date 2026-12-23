@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import Darwin
 
 enum NativeMusicService {
     static let bundleID = "ru.yandex.desktop.music"
@@ -7,14 +8,24 @@ enum NativeMusicService {
     // Accessed only from the serial media discovery job.
     private static var cachedPlayer: (pid_t, AXUIElement)?
 
+    // The target-specific key was introduced in macOS 27.3. Resolve it at
+    // runtime so builds made with an older SDK can still use it on newer Macs.
+    // dlsym returns the address of the exported CFStringRef variable.
+    private static let targetBundleIdentifierKey: String? = {
+        guard #available(macOS 27.3, *),
+              let address = dlsym(UnsafeMutableRawPointer(bitPattern: -2),
+                                  "kAXTrustedCheckOptionTargetBundleIdentifier") else { return nil }
+        return address.assumingMemoryBound(to: CFString?.self).pointee as String?
+    }()
+
     static var running: Bool {
         !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty
     }
 
     static var trusted: Bool {
-        if #available(macOS 27.3, *) {
+        if let key = targetBundleIdentifierKey {
             // Access may be limited to one target even when global trust is absent.
-            let options = [kAXTrustedCheckOptionTargetBundleIdentifier as String: bundleID] as CFDictionary
+            let options = [key: bundleID] as CFDictionary
             return AXIsProcessTrustedWithOptions(options)
         }
         return AXIsProcessTrusted()
@@ -29,12 +40,12 @@ enum NativeMusicService {
 
     static func requestAccess() {
         let prompt = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
-        if #available(macOS 27.3, *) {
+        if let key = targetBundleIdentifierKey {
             // Request only the music application. The system can require the
             // user to add this app and target manually in Privacy & Security.
             let options: [String: Any] = [
                 prompt: true,
-                kAXTrustedCheckOptionTargetBundleIdentifier as String: bundleID
+                key: bundleID
             ]
             _ = AXIsProcessTrustedWithOptions(options as CFDictionary)
         } else {
