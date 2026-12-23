@@ -68,3 +68,10 @@ CODE_SIGN_IDENTITY="имя имеющейся подписывающей иде�
 Скачай ZIP и соответствующий файл SHA-256 из Releases, проверь контрольную сумму и распакуй архив. Перемести Mac Dynamic Island.app в /Applications и открой его. CI использует ad-hoc подпись, приложение не проходит нотарификацию Apple. Gatekeeper может запросить дополнительное подтверждение открытия. Разрешения macOS выдаются пользователем для установленной сборки.
 
 Для публикации в настройках репозитория должны быть включены GitHub Actions и разрешена запись Contents для GITHUB_TOKEN. Workflow не требует отдельного токена и не запускается при создании тегов.
+
+
+## Разработчик
+
+Mac Dynamic Island разработал [Alexander Gavrilin](https://github.com/tradingshop).
+
+© 2026 Alexander Gavrilin. [Исходный код на GitHub](https://github.com/tradingshop/mac-dynamic-island).

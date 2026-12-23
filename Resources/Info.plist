@@ -4,6 +4,7 @@
 <dict>
     <key>CFBundleExecutable</key><string>MacDynamicIsland</string>
     <key>CFBundleIdentifier</key><string>local.dken.MacDynamicIsland</string>
+    <key>NSHumanReadableCopyright</key><string>© 2026 Alexander Gavrilin</string>
     <key>CFBundleName</key><string>Mac Dynamic Island</string>
     <key>CFBundleDisplayName</key><string>Mac Dynamic Island</string>
     <key>CFBundlePackageType</key><string>APPL</string>
