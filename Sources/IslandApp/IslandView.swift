@@ -262,8 +262,12 @@ struct IslandView: View {
                         Text(NativeMusicService.accessSettingsHint + " После пересборки может понадобиться добавить текущую сборку заново.")
                             .font(.system(size: 10)).foregroundStyle(muted)
                             .padding(.horizontal, 10).padding(.vertical, 4)
-                        popoverRow("Открыть настройки доступа", icon: "lock.shield") {
+                        popoverRow("Запросить доступ к Яндекс Музыке", icon: "lock.shield") {
                             model.requestMediaAccessibility()
+                            closePopover()
+                        }
+                        popoverRow("Открыть настройки доступа", icon: "gearshape") {
+                            model.openMediaAccessSettings()
                             closePopover()
                         }
                     }
@@ -303,9 +307,12 @@ struct IslandView: View {
                 Text(model.nativeMediaStatus ?? model.musicError ?? (model.musicEnabled ? "Нет активного источника" : "Подключи доступные источники"))
                     .font(.system(size: 10)).foregroundStyle(muted).lineLimit(2)
                 if model.mediaNeedsAccessibility {
-                    Button("Открыть настройки доступа", action: model.requestMediaAccessibility)
-                        .buttonStyle(.borderless).font(.system(size: 10, weight: .semibold)).tint(pink)
-                    Text(NativeMusicService.accessSettingsHint + " После пересборки при необходимости удали старую запись и добавь текущую сборку.")
+                    HStack(spacing: 10) {
+                        Button("Запросить доступ", action: model.requestMediaAccessibility)
+                        Button("Настройки", action: model.openMediaAccessSettings)
+                    }
+                    .buttonStyle(.borderless).font(.system(size: 10, weight: .semibold)).tint(pink)
+                    Text(NativeMusicService.accessSettingsHint)
                         .font(.system(size: 10)).foregroundStyle(muted).lineLimit(4)
                 }
                 if !model.musicEnabled {

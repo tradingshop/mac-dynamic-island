@@ -11,25 +11,43 @@ enum NativeMusicService {
         !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty
     }
 
-    static var trusted: Bool { AXIsProcessTrusted() }
+    static var trusted: Bool {
+        if #available(macOS 27.3, *) {
+            // Access may be limited to one target even when global trust is absent.
+            let options = [kAXTrustedCheckOptionTargetBundleIdentifier as String: bundleID] as CFDictionary
+            return AXIsProcessTrustedWithOptions(options)
+        }
+        return AXIsProcessTrusted()
+    }
 
     static var accessSettingsHint: String {
-        if ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27 {
-            return "В настройках открой «Конфиденциальность и безопасность» → «Универсальный доступ» (Accessibility) и включи Mac Dynamic Island."
+        if #available(macOS 27.3, *) {
+            return "В «Конфиденциальность и безопасность» → System & App Protection Override нажми +, выбери Mac Dynamic Island → Choose Apps → Яндекс Музыка → Ask First. Затем вернись и запроси доступ."
         }
         return "Открой «Конфиденциальность и безопасность» → «Универсальный доступ» и включи Mac Dynamic Island."
     }
 
-    static func openAccessSettings() {
-        if ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27 {
-            // Open Settings without requesting any broader protection override.
-            NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/System Settings.app"))
+    static func requestAccess() {
+        let prompt = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+        if #available(macOS 27.3, *) {
+            // Request only the music application. The system can require the
+            // user to add this app and target manually in Privacy & Security.
+            let options: [String: Any] = [
+                prompt: true,
+                kAXTrustedCheckOptionTargetBundleIdentifier as String: bundleID
+            ]
+            _ = AXIsProcessTrustedWithOptions(options as CFDictionary)
         } else {
-            let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-            _ = AXIsProcessTrustedWithOptions(options)
-            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-                NSWorkspace.shared.open(url)
-            }
+            _ = AXIsProcessTrustedWithOptions([prompt: true] as CFDictionary)
+        }
+    }
+
+    static func openAccessSettings() {
+        // On 27.3 this legacy anchor opens System & App Protection Override.
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            NSWorkspace.shared.open(url)
+        } else {
+            NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/System Settings.app"))
         }
     }
 

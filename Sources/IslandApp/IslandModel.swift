@@ -142,6 +142,10 @@ final class IslandModel: ObservableObject {
 
     func requestMediaAccessibility() {
         waitingForAccessibility = true
+        NativeMusicService.requestAccess()
+    }
+
+    func openMediaAccessSettings() {
         NativeMusicService.openAccessSettings()
     }
 
