@@ -6,13 +6,43 @@ final class IslandPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
+enum IslandPopover { case input, output, system, timer, media }
+
+final class IslandPresentation: ObservableObject {
+    @Published var activePopover: IslandPopover?
+    @Published var expanded = false
+    @Published var interactionOpen = false
+    @Published var notchWidth: CGFloat = 0
+    @Published var notchHeight: CGFloat = 0
+    @Published var expandedWidth: CGFloat = 850
+    @Published var expandedHeight: CGFloat = 270
+
+    var hasNotch: Bool { notchWidth > 0 && notchHeight > 0 }
+    var compactWidth: CGFloat { 250 }
+    var compactHeight: CGFloat { 30 }
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let model = IslandModel()
+    let presentation = IslandPresentation()
     var panel: IslandPanel!
-    var statusItem: NSStatusItem!
+    var closing = false
     var monitor: Timer?
-    var expanded = false
+    var activeScreen: NSScreen?
     var outsideSince: Date?
+    var compactFrame: NSRect = .zero
+
+    // The safe top inset can also exist for reasons other than a camera housing.
+    // The gap between the two auxiliary areas identifies the actual housing.
+    func notch(on screen: NSScreen) -> (center: CGFloat, width: CGFloat, height: CGFloat) {
+        if screen.safeAreaInsets.top > 0,
+           let left = screen.auxiliaryTopLeftArea,
+           let right = screen.auxiliaryTopRightArea,
+           right.minX > left.maxX {
+            return ((left.maxX + right.minX) / 2, right.minX - left.maxX, screen.safeAreaInsets.top)
+        }
+        return (screen.frame.midX, 0, 0)
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         panel = IslandPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
@@ -20,55 +50,133 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
+        panel.isMovable = false
         panel.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-        updatePanel()
-        panel.orderFrontRegardless()
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        statusItem.button?.image = NSImage(systemSymbolName: "capsule", accessibilityDescription: "Dynamic Island")
-        let menu = NSMenu()
-        for minutes in [5, 15, 25, 45, 60] {
-            let item = NSMenuItem(title: "Таймер · \(minutes) мин", action: #selector(startTimer(_:)), keyEquivalent: "")
-            item.target = self
-            item.tag = minutes
-            menu.addItem(item)
-        }
-        let stop = NSMenuItem(title: "Остановить таймер", action: #selector(stopTimer), keyEquivalent: "")
-        stop.target = self
-        menu.addItem(stop)
-        menu.addItem(.separator())
-        let quit = NSMenuItem(title: "Выйти", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        menu.addItem(quit)
-        statusItem.menu = menu
-        monitor = Timer.scheduledTimer(withTimeInterval: 0.12, repeats: true) { [weak self] _ in self?.checkHover() }
+        let hosting = NSHostingView(rootView: IslandView(model: model, presentation: presentation))
+        hosting.sizingOptions = []
+        panel.contentView = hosting
+        activeScreen = NSScreen.screens.first(where: { notch(on: $0).width > 0 }) ?? NSScreen.screens.first
+        updateGeometry()
+        panel.orderOut(nil)
+        monitor = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in self?.checkHover() }
         NotificationCenter.default.addObserver(self, selector: #selector(screenChanged),
             name: NSApplication.didChangeScreenParametersNotification, object: nil)
     }
 
     @objc func startTimer(_ item: NSMenuItem) { model.startTimer(minutes: item.tag) }
     @objc func stopTimer() { model.stopTimer() }
-    @objc func screenChanged() { updatePanel() }
+    @objc func screenChanged() {
+        activeScreen = NSScreen.screens.first(where: { notch(on: $0).width > 0 }) ?? NSScreen.screens.first
+        presentation.expanded = false
+        closing = false
+        panel.orderOut(nil)
+        outsideSince = nil
+        updateGeometry()
+    }
 
-    func updatePanel() {
-        guard let screen = NSScreen.screens.first else { return }
-        let size = expanded ? NSSize(width: 420, height: min(590, screen.visibleFrame.height - 30)) : NSSize(width: 240, height: 31)
-        let rect = NSRect(x: screen.frame.midX - size.width / 2, y: screen.frame.maxY - size.height,
-                          width: size.width, height: size.height)
-        panel.setFrame(rect, display: true)
-        panel.contentView = NSHostingView(rootView: IslandView(model: model, expanded: expanded))
+    func topAnchor(on screen: NSScreen) -> CGFloat {
+        min(screen.visibleFrame.maxY, screen.frame.maxY - screen.safeAreaInsets.top)
+    }
+
+    func compactRect(on screen: NSScreen) -> NSRect {
+        let n = notch(on: screen)
+        let width: CGFloat = min(250, screen.frame.width - 20)
+        let height: CGFloat = 16
+        return NSRect(x: n.center - width / 2, y: topAnchor(on: screen) - height, width: width, height: height)
+    }
+
+    func expandedRect(on screen: NSScreen) -> NSRect {
+        let n = notch(on: screen)
+        let width = min(850, screen.frame.width - 20)
+        let height = min(270, max(120, topAnchor(on: screen) - screen.visibleFrame.minY - 10))
+        let x = min(max(n.center - width / 2, screen.frame.minX + 10), screen.frame.maxX - width - 10)
+        return NSRect(x: x, y: topAnchor(on: screen) - height, width: width, height: height)
+    }
+
+    func updateGeometry() {
+        guard let screen = activeScreen else { return }
+        let n = notch(on: screen)
+        let expanded = expandedRect(on: screen)
+        presentation.notchWidth = n.width
+        presentation.notchHeight = n.height
+        presentation.expandedWidth = expanded.width
+        presentation.expandedHeight = expanded.height
+        compactFrame = compactRect(on: screen)
+        panel.setFrame(presentation.expanded ? expanded : compactFrame, display: true)
+        panel.invalidateShadow()
+    }
+
+    func setExpanded(_ expanded: Bool) {
+        guard let screen = activeScreen else { return }
+        if expanded {
+            if closing {
+                closing = false
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = 0.12
+                    panel.animator().alphaValue = 1
+                }
+                return
+            }
+            guard !presentation.expanded else { return }
+            presentation.expanded = true
+            let target = expandedRect(on: screen)
+            panel.setFrame(target, display: true)
+            panel.alphaValue = 0
+            panel.orderFrontRegardless()
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.18
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                panel.animator().alphaValue = 1
+            } completionHandler: { [weak self] in self?.panel.invalidateShadow() }
+        } else {
+            guard presentation.expanded, !closing else { return }
+            closing = true
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.16
+                panel.animator().alphaValue = 0
+            } completionHandler: { [weak self] in
+                guard let self, self.closing else { return }
+                self.panel.orderOut(nil)
+                self.presentation.expanded = false
+                self.closing = false
+                self.panel.alphaValue = 1
+            }
+        }
     }
 
     func checkHover() {
-        let inside = panel.frame.insetBy(dx: -2, dy: -2).contains(NSEvent.mouseLocation)
+        if let screen = activeScreen, abs(compactFrame.maxY - topAnchor(on: screen)) > 0.5 {
+            updateGeometry()
+        }
+        if presentation.interactionOpen {
+            outsideSince = nil
+            return
+        }
+        let pointer = NSEvent.mouseLocation
+        // Every display has its own top-center activation area. A move between
+        // displays uses that display's geometry and does not animate across screens.
+        if let other = NSScreen.screens.first(where: {
+            $0.frame != activeScreen?.frame && compactRect(on: $0).insetBy(dx: -2, dy: -2).contains(pointer)
+        }) {
+            activeScreen = other
+            closing = false
+            panel.orderOut(nil)
+            panel.alphaValue = 1
+            presentation.expanded = false
+            outsideSince = nil
+            updateGeometry()
+        }
+        let inside = (presentation.expanded && panel.frame.insetBy(dx: -2, dy: -2).contains(pointer))
+            || compactFrame.insetBy(dx: -2, dy: -2).contains(pointer)
         if inside {
             outsideSince = nil
-            if !expanded { expanded = true; updatePanel() }
-        } else if expanded {
+            if !presentation.expanded || closing { setExpanded(true) }
+        } else if presentation.expanded {
             if outsideSince == nil { outsideSince = Date() }
-            if let since = outsideSince, Date().timeIntervalSince(since) > 0.6 {
-                expanded = false
+            if let since = outsideSince, Date().timeIntervalSince(since) > 0.65 {
                 outsideSince = nil
-                updatePanel()
+                setExpanded(false)
             }
         }
     }

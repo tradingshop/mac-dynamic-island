@@ -14,10 +14,18 @@ final class IslandModel: ObservableObject {
     @Published var volume = 0.0
     @Published var volumeWritable = false
     @Published var system = SystemSnapshot()
-    @Published var music: MusicSnapshot?
+    @Published var mediaSources: [MusicSnapshot] = []
+    @Published var selectedMediaID: String?
+    @Published var mediaNeedsAccessibility = false
     @Published var musicError: String?
     @Published var musicEnabled = false
-    @Published var codex = "Проверка…"
+
+    var music: MusicSnapshot? {
+        guard musicEnabled else { return nil }
+        return mediaSources.first(where: { $0.id == selectedMediaID })
+            ?? mediaSources.first(where: { $0.playing }) ?? mediaSources.first
+    }
+    @Published var codex = CodexSnapshot(status: "Проверка…")
     @Published var timerEnd: Date?
     @Published var remaining = 0
     @Published var audioError: String?
@@ -26,6 +34,7 @@ final class IslandModel: ObservableObject {
     private var tick = 0
     private var timer: Timer?
     private var musicBusy = false
+    private var pendingMediaAction: (String, String)?
     private var codexBusy = false
 
     init() {
@@ -62,7 +71,7 @@ final class IslandModel: ObservableObject {
         if tick % 10 == 1 && !codexBusy {
             codexBusy = true
             DispatchQueue.global(qos: .utility).async {
-                let result = CodexService.status()
+                let result = CodexService.snapshot()
                 DispatchQueue.main.async { self.codex = result; self.codexBusy = false }
             }
         }
@@ -94,27 +103,49 @@ final class IslandModel: ObservableObject {
     }
 
     func fetchMusic(_ action: String = "") {
-        guard !musicBusy else { return }
+        let target = music?.id
+        if musicBusy {
+            if !action.isEmpty, let target { pendingMediaAction = (action, target) }
+            return
+        }
+        runMedia(action: action, target: target)
+    }
+
+    private func runMedia(action: String, target: String?) {
         musicBusy = true
         musicEnabled = true
         UserDefaults.standard.set(true, forKey: "musicEnabled")
         DispatchQueue.global(qos: .utility).async {
-            let (snapshot, error) = MusicService.fetch(action: action)
+            let discovery = MusicService.fetch(action: action, target: target)
             DispatchQueue.main.async {
-                self.music = snapshot
-                self.musicError = error
                 self.musicBusy = false
-                if error != nil {
-                    self.musicEnabled = false
-                    UserDefaults.standard.set(false, forKey: "musicEnabled")
+                guard self.musicEnabled else { return }
+                self.mediaSources = discovery.sources
+                self.musicError = discovery.error
+                self.mediaNeedsAccessibility = discovery.needsAccessibility
+                if let pending = self.pendingMediaAction {
+                    self.pendingMediaAction = nil
+                    self.runMedia(action: pending.0, target: pending.1)
                 }
             }
         }
     }
 
+    func selectMedia(_ id: String?) {
+        selectedMediaID = id
+    }
+
+    func requestMediaAccessibility() {
+        NativeMusicService.requestAccess()
+    }
+
     func disconnectMusic() {
         musicEnabled = false
-        music = nil
+        mediaSources = []
+        selectedMediaID = nil
+        mediaNeedsAccessibility = false
+        musicError = nil
+        pendingMediaAction = nil
         UserDefaults.standard.set(false, forKey: "musicEnabled")
     }
 
