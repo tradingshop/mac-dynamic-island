@@ -30,7 +30,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var monitor: Timer?
     var activeScreen: NSScreen?
     var outsideSince: Date?
-    var activationFrame: NSRect = .zero
+    var activationSince: TimeInterval?
+    var activationScreenFrame: NSRect?
     var lastTopAnchor: CGFloat = 0
     var eventMonitors: [Any] = []
 
@@ -84,6 +85,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         closing = false
         panel.orderOut(nil)
         outsideSince = nil
+        activationSince = nil
+        activationScreenFrame = nil
         updateGeometry()
     }
 
@@ -91,14 +94,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         min(screen.visibleFrame.maxY, screen.frame.maxY - screen.safeAreaInsets.top)
     }
 
-    // This region is used for hit testing only. It also covers the menu bar
-    // above the panel, without placing any window over system controls.
+    // Only the horizontal span of the camera housing activates the island.
+    // On an external display, use a small centered area below its menu bar.
     func activationRect(on screen: NSScreen) -> NSRect {
         let n = notch(on: screen)
-        let width = min(max(340, n.width + 160), screen.frame.width - 20)
-        let bottom = topAnchor(on: screen) - 72
+        let width = n.width > 0 ? n.width : min(185, screen.frame.width - 20)
+        let bottom = topAnchor(on: screen) - 32
+        let top = n.width > 0 ? screen.frame.maxY : topAnchor(on: screen)
         return NSRect(x: n.center - width / 2, y: bottom,
-                      width: width, height: screen.frame.maxY - bottom)
+                      width: width, height: top - bottom)
     }
 
     func expandedRect(on screen: NSScreen) -> NSRect {
@@ -117,7 +121,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         presentation.notchHeight = n.height
         presentation.expandedWidth = expanded.width
         presentation.expandedHeight = expanded.height
-        activationFrame = activationRect(on: screen)
         lastTopAnchor = topAnchor(on: screen)
         panel.setFrame(expanded, display: true)
         panel.invalidateShadow()
@@ -176,30 +179,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if presentation.interactionOpen {
             outsideSince = nil
+            activationSince = nil
+            activationScreenFrame = nil
             return
         }
+
         let pointer = NSEvent.mouseLocation
-        // Every display has its own top-center activation area. A move between
-        // displays uses that display's geometry and does not animate across screens.
-        if let other = NSScreen.screens.first(where: {
-            $0.frame != activeScreen?.frame && activationRect(on: $0).insetBy(dx: -2, dy: -2).contains(pointer)
-        }) {
-            activeScreen = other
-            closing = false
-            panel.orderOut(nil)
-            panel.alphaValue = 1
-            presentation.expanded = false
-            outsideSince = nil
-            updateGeometry()
-        }
         let retained = presentation.expanded && activeScreen.map {
             retentionRect(on: $0).contains(pointer)
         } == true
-        let inside = retained || activationFrame.insetBy(dx: -2, dy: -2).contains(pointer)
-        if inside {
+        if retained {
+            activationSince = nil
+            activationScreenFrame = nil
             outsideSince = nil
-            if !presentation.expanded || closing { setExpanded(true) }
-        } else if presentation.expanded {
+            if closing { setExpanded(true) }
+            return
+        }
+
+        // Check the current location on every event and timer tick. Passing
+        // through the activation region briefly must not open the panel.
+        if let target = NSScreen.screens.first(where: { activationRect(on: $0).contains(pointer) }) {
+            let now = ProcessInfo.processInfo.systemUptime
+            if activationScreenFrame != target.frame || activationSince == nil {
+                activationScreenFrame = target.frame
+                activationSince = now
+            }
+            if let since = activationSince, now - since >= 0.2 {
+                activationSince = nil
+                activationScreenFrame = nil
+                outsideSince = nil
+                if activeScreen?.frame != target.frame {
+                    closing = false
+                    panel.orderOut(nil)
+                    panel.alphaValue = 1
+                    presentation.expanded = false
+                    activeScreen = target
+                    updateGeometry()
+                }
+                setExpanded(true)
+                return
+            }
+        } else {
+            activationSince = nil
+            activationScreenFrame = nil
+        }
+
+        if presentation.expanded {
             if outsideSince == nil { outsideSince = Date() }
             if let since = outsideSince, Date().timeIntervalSince(since) > 0.65 {
                 outsideSince = nil
