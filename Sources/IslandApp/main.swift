@@ -26,6 +26,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let model = IslandModel()
     let presentation = IslandPresentation()
     var panel: IslandPanel!
+    var quitAlert: NSAlert?
+    var quitKeyMonitor: Any?
     var closing = false
     var monitor: Timer?
     var activeScreen: NSScreen?
@@ -56,7 +58,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.isMovable = false
         panel.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-        let hosting = NSHostingView(rootView: IslandView(model: model, presentation: presentation))
+        let hosting = NSHostingView(rootView: IslandView(model: model, presentation: presentation,
+            onQuit: { [weak self] in self?.confirmQuit() }))
         hosting.sizingOptions = []
         panel.contentView = hosting
         activeScreen = NSScreen.screens.first(where: { notch(on: $0).width > 0 }) ?? NSScreen.screens.first
@@ -77,10 +80,68 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             name: NSApplication.didChangeScreenParametersNotification, object: nil)
     }
 
+    func confirmQuit() {
+        guard quitAlert == nil else { return }
+        NSApplication.shared.terminate(nil)
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        // All normal quit requests, including Cmd+Q, share the same sheet.
+        guard quitAlert == nil else { return .terminateLater }
+        guard let panel, activeScreen != nil else { return .terminateCancel }
+
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = "Выйти из Mac Dynamic Island?"
+        alert.informativeText = "Работа приложения и панели будет остановлена."
+        let cancel = alert.addButton(withTitle: "Отмена")
+        cancel.keyEquivalent = "\r"
+        let quit = alert.addButton(withTitle: "Выйти")
+        quit.keyEquivalent = ""
+        quitAlert = alert
+        presentation.interactionOpen = true
+        outsideSince = nil
+        if #available(macOS 14.0, *) {
+            sender.activate()
+        } else {
+            sender.activate(ignoringOtherApps: true)
+        }
+        if !presentation.expanded { setExpanded(true) }
+        panel.makeKeyAndOrderFront(nil)
+        // The default button uses Return. Handle Escape explicitly as well.
+        quitKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            if event.keyCode == 53, alert.window.isKeyWindow {
+                panel.endSheet(alert.window, returnCode: .alertFirstButtonReturn)
+                return nil
+            }
+            return event
+        }
+        alert.beginSheetModal(for: panel) { [weak self] response in
+            guard let self else {
+                sender.reply(toApplicationShouldTerminate: false)
+                return
+            }
+            if let monitor = self.quitKeyMonitor {
+                NSEvent.removeMonitor(monitor)
+                self.quitKeyMonitor = nil
+            }
+            self.quitAlert = nil
+            self.presentation.interactionOpen = self.presentation.activePopover != nil
+            self.outsideSince = nil
+            sender.reply(toApplicationShouldTerminate: response == .alertSecondButtonReturn)
+        }
+        return .terminateLater
+    }
+
     @objc func startTimer(_ item: NSMenuItem) { model.startTimer(minutes: item.tag) }
     @objc func stopTimer() { model.stopTimer() }
     @objc func screenChanged() {
         activeScreen = NSScreen.screens.first(where: { notch(on: $0).width > 0 }) ?? NSScreen.screens.first
+        if quitAlert != nil {
+            updateGeometry()
+            panel.orderFrontRegardless()
+            return
+        }
         presentation.expanded = false
         closing = false
         panel.orderOut(nil)
@@ -177,7 +238,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let screen = activeScreen, abs(lastTopAnchor - topAnchor(on: screen)) > 0.5 {
             updateGeometry()
         }
-        if presentation.interactionOpen {
+        if presentation.interactionOpen || quitAlert != nil {
             outsideSince = nil
             activationSince = nil
             activationScreenFrame = nil

@@ -30,6 +30,7 @@ private struct IslandOutline: Shape {
 struct IslandView: View {
     @ObservedObject var model: IslandModel
     @ObservedObject var presentation: IslandPresentation
+    let onQuit: () -> Void
     private func popoverBinding(_ item: IslandPopover) -> Binding<Bool> {
         Binding(get: { presentation.activePopover == item }, set: { shown in
             presentation.activePopover = shown ? item : nil
@@ -429,7 +430,7 @@ struct IslandView: View {
                     Text(Date(), style: .time)
                         .font(.system(size: 11, weight: .medium, design: .monospaced))
                         .foregroundStyle(muted).padding(.leading, 3)
-                    Button { NSApplication.shared.terminate(nil) } label: {
+                    Button(action: onQuit) {
                         Image(systemName: "power").font(.system(size: 11)).foregroundStyle(muted)
                     }
                     .buttonStyle(.plain).help("Выйти")
