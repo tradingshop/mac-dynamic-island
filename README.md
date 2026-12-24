@@ -1,12 +1,12 @@
 # Mac Dynamic Island — Dynamic Island for MacBook (macOS)
 
-**Динамический остров на Mac** — нативная панель для MacBook Air и MacBook Pro на SwiftUI и AppKit. Наведи курсор под вырезом экрана, чтобы открыть календарь, виджеты macOS, настройки звука, таймер и активные задачи Codex. Панель скрывается после отвода указателя.
+**Динамический остров на Mac** — нативная панель для MacBook Air и MacBook Pro на SwiftUI и AppKit. Удерживай курсор под вырезом экрана 3 секунды, чтобы открыть календарь, виджеты macOS, настройки звука, таймер и активные задачи Codex. Если отвести указатель раньше, отсчёт начнётся заново. Панель скрывается после отвода указателя.
 
 Mac Dynamic Island is a macOS utility for the MacBook notch. It brings calendar events, audio device controls, system information, a timer, browser media and Codex task status into a hover panel.
 
 **[Скачать последнюю сборку для Apple Silicon](https://github.com/tradingshop/mac-dynamic-island/releases/latest)** · [Сборка из исходников](#сборка-и-запуск)
 
-На внешнем экране панель открывается при наведении на узкую область в верхнем центре под строкой меню.
+На внешнем экране удерживай курсор 3 секунды в узкой области в верхнем центре под строкой меню.
 
 ## Скриншот
 

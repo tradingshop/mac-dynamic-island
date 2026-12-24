@@ -32,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var monitor: Timer?
     var activeScreen: NSScreen?
     var outsideSince: Date?
+    private let activationDelay: TimeInterval = 3
     var activationSince: TimeInterval?
     var activationScreenFrame: NSRect?
     var lastTopAnchor: CGFloat = 0
@@ -265,7 +266,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 activationScreenFrame = target.frame
                 activationSince = now
             }
-            if let since = activationSince, now - since >= 0.2 {
+            if let since = activationSince, now - since >= activationDelay {
                 activationSince = nil
                 activationScreenFrame = nil
                 outsideSince = nil
